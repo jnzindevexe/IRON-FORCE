@@ -82,6 +82,25 @@ jobs:
           cp export_presets.cfg iron_force_godot/export_presets.cfg
           test -s iron_force_godot/export_presets.cfg
           test -s iron_force_godot/scenes/main.tscn
+          # Android requires ETC2/ASTC texture import. Godot 4.2 can report
+          # this validation failure with an empty configuration-error message.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("iron_force_godot/project.godot")
+          s = p.read_text()
+          key = "textures/vram_compression/import_etc2_astc"
+          line = key + "=true"
+          pattern = re.compile(r"(?m)^" + re.escape(key) + r"=.*$")
+          if pattern.search(s):
+              s = pattern.sub(line, s)
+          elif re.search(r"(?m)^\\[rendering\\]\\s*$", s):
+              s = re.sub(r"(?m)^(\\[rendering\\]\\s*)$", r"\\1\\n" + line, s, count=1)
+          else:
+              s = s.rstrip() + "\\n\\n[rendering]\\n" + line + "\\n"
+          p.write_text(s)
+          assert line in p.read_text(), "ETC2/ASTC Android texture import setting was not applied"
+          PY
 
       - name: Import project and validate scripts
         shell: bash
@@ -97,7 +116,7 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p build
-          "$GODOT_BIN" --headless --path . --export-debug "Android" build/iron-force.apk
+          "$GODOT_BIN" --headless --verbose --path . --export-debug "Android" build/iron-force.apk
           test -s build/iron-force.apk
           file build/iron-force.apk
           unzip -t build/iron-force.apk
