@@ -24,9 +24,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Use the Android SDK preinstalled on GitHub's Ubuntu runner.
-      # Avoid setup-android@v3 here: its implicit "tools" install fails
-      # on current command-line tools images.
       - name: Add Android SDK tools to PATH
         run: |
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
@@ -35,9 +32,12 @@ jobs:
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
       - name: Install Android SDK packages
+        shell: bash
         run: |
-          set -euxo pipefail
-          yes | sdkmanager --licenses
+          set -eu
+          # sdkmanager exits successfully after accepting licenses, but the
+          # upstream 'yes' process can receive SIGPIPE when sdkmanager closes stdin.
+          yes | sdkmanager --licenses || true
           sdkmanager "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
       - name: Install Godot 4.2.2 and Android export templates
