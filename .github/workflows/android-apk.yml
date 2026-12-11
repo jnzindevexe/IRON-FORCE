@@ -13,9 +13,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Extract uploaded project ZIP
+        run: |
+          if [ -f IRON_FORCE_android_ci.zip ]; then
+            unzip -oq IRON_FORCE_android_ci.zip -d .
+          fi
+          test -f iron_force_godot/project.godot
       - name: Import project
+        working-directory: iron_force_godot
         run: godot --headless --editor --path . --quit
       - name: Export Android APK
+        working-directory: iron_force_godot
         run: |
           mkdir -p build
           godot --headless --path . --export-debug "Android" build/iron-force-debug.apk
@@ -23,6 +31,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: iron-force-android-debug
-          path: build/iron-force-debug.apk
+          path: iron_force_godot/build/iron-force-debug.apk
           if-no-files-found: error
           retention-days: 14
