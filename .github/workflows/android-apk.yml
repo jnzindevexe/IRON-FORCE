@@ -64,15 +64,21 @@ jobs:
           unzip -oq IRON_FORCE_android_ci.zip -d .
           test -f iron_force_godot/project.godot
           cp export_presets.cfg iron_force_godot/export_presets.cfg
-          # Store the debug signing credentials in the Android preset itself.
-          # Godot does not read EditorSettings as a generic [resource] file.
-          cat >> iron_force_godot/export_presets.cfg <<EOF
-
-          [preset.0.options]
-          keystore/debug="$RUNNER_TEMP/debug.keystore"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
-          EOF
+          # Add signing credentials inside the existing Android options section.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("iron_force_godot/export_presets.cfg")
+          s = p.read_text()
+          marker = 'screen/edge_to_edge=false'
+          assert marker in s, "Android preset options marker missing"
+          s = s.replace(marker, marker + '\\nkeystore/debug="' + str(Path.home().parent / "runner" / "work" / "_temp" / "debug.keystore") + '"', 1)
+          # Use the actual runner temp path from the environment, not a guessed path.
+          import os
+          s = s.replace(str(Path.home().parent / "runner" / "work" / "_temp" / "debug.keystore"), os.environ["RUNNER_TEMP"] + "/debug.keystore")
+          s += '\\n'
+          s = s.replace('keystore/debug="' + os.environ["RUNNER_TEMP"] + '/debug.keystore"\\n', 'keystore/debug="' + os.environ["RUNNER_TEMP"] + '/debug.keystore"\\nkeystore/debug_user="androiddebugkey"\\nkeystore/debug_password="android"\\n')
+          p.write_text(s)
+          PY
 
       - name: Import Godot project
         working-directory: iron_force_godot
