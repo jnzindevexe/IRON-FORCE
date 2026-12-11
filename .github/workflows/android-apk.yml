@@ -19,12 +19,33 @@ jobs:
             unzip -oq IRON_FORCE_android_ci.zip -d .
           fi
           test -f iron_force_godot/project.godot
+      - name: Configure Java, Android SDK and Godot export templates
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y openjdk-17-jdk wget unzip
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          export PATH="$JAVA_HOME/bin:$PATH"
+          yes | sdkmanager --licenses || true
+          sdkmanager --install "platforms;android-33" "build-tools;33.0.2"
+          mkdir -p /github/home/.android /github/home/.local/share/godot/export_templates/4.2.2.stable /github/home/.config/godot
+          keytool -genkeypair -v -keystore /github/home/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          wget -q https://github.com/godotengine/godot/releases/download/4.2.2-stable/Godot_v4.2.2-stable_export_templates.tpz -O /tmp/godot-templates.tpz
+          unzip -oq /tmp/godot-templates.tpz -d /github/home/.local/share/godot/export_templates/4.2.2.stable
+          cat > /github/home/.config/godot/editor_settings-4.tres <<'EOF'
+          [resource]
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
+          export/android/debug_keystore = "/github/home/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
       - name: Import project
         working-directory: iron_force_godot
         run: godot --headless --editor --path . --quit
       - name: Export Android APK
         working-directory: iron_force_godot
         run: |
+          sed -i 's/target_sdk=35/target_sdk=33/' export_presets.cfg
           mkdir -p build
           godot --headless --path . --export-debug "Android" build/iron-force-debug.apk
       - name: Upload APK
