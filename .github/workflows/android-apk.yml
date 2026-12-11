@@ -56,15 +56,6 @@ jobs:
           find "$RUNNER_TEMP/templates" -type f \( -name 'android_debug.apk' -o -name 'android_release.apk' \) -exec cp {} "$HOME/.local/share/godot/export_templates/4.2.2.stable/" \;
           test -s "$HOME/.local/share/godot/export_templates/4.2.2.stable/android_debug.apk"
           keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
-          mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          EOF
 
       - name: Extract project and configure export preset
         run: |
@@ -73,6 +64,15 @@ jobs:
           unzip -oq IRON_FORCE_android_ci.zip -d .
           test -f iron_force_godot/project.godot
           cp export_presets.cfg iron_force_godot/export_presets.cfg
+          # Store the debug signing credentials in the Android preset itself.
+          # Godot does not read EditorSettings as a generic [resource] file.
+          cat >> iron_force_godot/export_presets.cfg <<EOF
+
+          [preset.0.options]
+          keystore/debug="$RUNNER_TEMP/debug.keystore"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
+          EOF
 
       - name: Import Godot project
         working-directory: iron_force_godot
