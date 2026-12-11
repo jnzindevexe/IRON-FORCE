@@ -95,6 +95,9 @@ jobs:
               "keystore/debug": os.environ["RUNNER_TEMP"] + "/debug.keystore",
               "keystore/debug_user": "androiddebugkey",
               "keystore/debug_password": "android",
+              "gradle_build/use_gradle_build": "true",
+              "gradle_build/min_sdk": "24",
+              "gradle_build/target_sdk": "34",
           }
           for key, value in values.items():
               line = key + '="' + value + '"'
