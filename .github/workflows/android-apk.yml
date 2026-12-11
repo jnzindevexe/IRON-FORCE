@@ -1,101 +1,109 @@
 name: Build Iron Force Android APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main, master]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  GODOT_VERSION: "4.2.2"
+
 jobs:
-  android:
+  build:
     runs-on: ubuntu-22.04
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Add Android SDK tools to PATH
-        run: |
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/build-tools/33.0.2" >> "$GITHUB_PATH"
-          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-33 build-tools;33.0.2"
 
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          set -eu
-          # sdkmanager exits successfully after accepting licenses, but the
-          # upstream 'yes' process can receive SIGPIPE when sdkmanager closes stdin.
-          yes | sdkmanager --licenses || true
-          sdkmanager "platform-tools" "platforms;android-33" "build-tools;33.0.2"
-
-      - name: Install Godot 4.2.2 and Android export templates
+      - name: Install Godot and matching Android export templates
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p "$RUNNER_TEMP/godot" "$HOME/.local/share/godot/export_templates/4.2.2.stable"
-          wget -q https://github.com/godotengine/godot/releases/download/4.2.2-stable/Godot_v4.2.2-stable_linux.x86_64.zip -O "$RUNNER_TEMP/godot.zip"
-          unzip -oq "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          wget -q "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O "$RUNNER_TEMP/godot.zip"
+          wget -q "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -O "$RUNNER_TEMP/templates.tpz"
+          mkdir -p "$RUNNER_TEMP/godot" "$RUNNER_TEMP/template_unpack"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
           GODOT_BIN=$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot*' | head -n 1)
+          test -n "$GODOT_BIN"
           chmod +x "$GODOT_BIN"
           echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
-          wget -q https://github.com/godotengine/godot/releases/download/4.2.2-stable/Godot_v4.2.2-stable_export_templates.tpz -O "$RUNNER_TEMP/templates.tpz"
-          mkdir -p "$RUNNER_TEMP/templates"
-          unzip -oq "$RUNNER_TEMP/templates.tpz" -d "$RUNNER_TEMP/templates"
-          find "$RUNNER_TEMP/templates" -type f \( -name 'android_debug.apk' -o -name 'android_release.apk' \) -exec cp {} "$HOME/.local/share/godot/export_templates/4.2.2.stable/" \;
-          test -s "$HOME/.local/share/godot/export_templates/4.2.2.stable/android_debug.apk"
-          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          unzip -q "$RUNNER_TEMP/templates.tpz" -d "$RUNNER_TEMP/template_unpack"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$TEMPLATE_DIR"
+          cp "$RUNNER_TEMP/template_unpack/templates/"* "$TEMPLATE_DIR/"
+          test -s "$TEMPLATE_DIR/android_debug.apk"
+          test -s "$TEMPLATE_DIR/android_release.apk"
 
-      - name: Extract project and configure export preset
+      - name: Configure Android signing and SDK paths
+        shell: bash
         run: |
           set -euxo pipefail
-          test -f IRON_FORCE_android_ci.zip
-          unzip -oq IRON_FORCE_android_ci.zip -d .
-          test -f iron_force_godot/project.godot
-          cp export_presets.cfg iron_force_godot/export_presets.cfg
-          # Add signing credentials inside the existing Android options section.
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-          p = Path("iron_force_godot/export_presets.cfg")
-          s = p.read_text()
-          marker = 'screen/edge_to_edge=false'
-          assert marker in s, "Android preset options marker missing"
-          signing = (
-              '\nkeystore/debug="' + os.environ["RUNNER_TEMP"] + '/debug.keystore"' +
-              '\nkeystore/debug_user="androiddebugkey"' +
-              '\nkeystore/debug_password="android"'
-          )
-          p.write_text(s.replace(marker, marker + signing, 1) + '\n')
-          PY
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
 
-      - name: Import Godot project
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Verify project archive and extract
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test -s IRON_FORCE_android_ci.zip
+          unzip -t IRON_FORCE_android_ci.zip
+          unzip -oq IRON_FORCE_android_ci.zip -d .
+          test -s iron_force_godot/project.godot
+          test -s iron_force_godot/export_presets.cfg
+          test -s iron_force_godot/scenes/main.tscn
+
+      - name: Import project and validate scripts
+        shell: bash
         working-directory: iron_force_godot
-        run: "$GODOT_BIN --headless --editor --path . --quit"
+        run: |
+          set -euxo pipefail
+          "$GODOT_BIN" --headless --editor --path . --import
+          "$GODOT_BIN" --headless --editor --path . --quit
 
       - name: Export Android APK
+        shell: bash
         working-directory: iron_force_godot
         run: |
           set -euxo pipefail
           mkdir -p build
-          "$GODOT_BIN" --headless --path . --export-debug "Android" build/iron-force-debug.apk
-          test -s build/iron-force-debug.apk
+          "$GODOT_BIN" --headless --path . --export-debug "Android" build/iron-force.apk
+          test -s build/iron-force.apk
+          file build/iron-force.apk
+          unzip -t build/iron-force.apk
 
-      - name: Upload APK artifact
+      - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: iron-force-android-debug
-          path: iron_force_godot/build/iron-force-debug.apk
+          name: iron-force-android-apk
+          path: iron_force_godot/build/iron-force.apk
           if-no-files-found: error
           retention-days: 14
