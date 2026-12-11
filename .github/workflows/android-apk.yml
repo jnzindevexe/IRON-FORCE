@@ -78,28 +78,36 @@ jobs:
           unzip -t IRON_FORCE_android_ci.zip
           unzip -oq IRON_FORCE_android_ci.zip -d .
           test -s iron_force_godot/project.godot
-          # The repository archive predates the embedded export preset; use the checked-in preset.
-          cp export_presets.cfg iron_force_godot/export_presets.cfg
+          # Keep the complete export preset bundled with this exact project archive.
+          # The separate repository-root preset is incomplete and must not overwrite it.
           test -s iron_force_godot/export_presets.cfg
           test -s iron_force_godot/scenes/main.tscn
-          # Android requires ETC2/ASTC texture import. Godot 4.2 can report
-          # this validation failure with an empty configuration-error message.
           python3 - <<'PY'
           from pathlib import Path
+          import os
           import re
-          p = Path("iron_force_godot/project.godot")
+          p = Path("iron_force_godot/export_presets.cfg")
           s = p.read_text()
-          key = "textures/vram_compression/import_etc2_astc"
-          line = key + "=true"
-          pattern = re.compile(r"(?m)^" + re.escape(key) + r"=.*$")
-          if pattern.search(s):
-              s = pattern.sub(line, s)
-          elif re.search(r"(?m)^\\[rendering\\]\\s*$", s):
-              s = re.sub(r"(?m)^(\\[rendering\\]\\s*)$", r"\\1\\n" + line, s, count=1)
-          else:
-              s = s.rstrip() + "\\n\\n[rendering]\\n" + line + "\\n"
+          section = "[preset.0.options]"
+          if s.count(section) != 1:
+              raise SystemExit("Expected exactly one Android preset options section")
+          values = {
+              "keystore/debug": os.environ["RUNNER_TEMP"] + "/debug.keystore",
+              "keystore/debug_user": "androiddebugkey",
+              "keystore/debug_password": "android",
+          }
+          for key, value in values.items():
+              line = key + '="' + value + '"'
+              pattern = re.compile(r"(?m)^" + re.escape(key) + r"=.*$")
+              if pattern.search(s):
+                  s = pattern.sub(lambda _: line, s)
+              else:
+                  s = s.replace(section, section + "\\n" + line, 1)
           p.write_text(s)
-          assert line in p.read_text(), "ETC2/ASTC Android texture import setting was not applied"
+          check = p.read_text()
+          for key in values:
+              if not re.search(r"(?m)^" + re.escape(key) + r"=", check):
+                  raise SystemExit("Failed to configure " + key)
           PY
 
       - name: Import project and validate scripts
