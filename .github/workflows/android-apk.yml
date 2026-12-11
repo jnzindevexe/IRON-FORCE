@@ -102,7 +102,7 @@ jobs:
               if pattern.search(s):
                   s = pattern.sub(lambda _: line, s)
               else:
-                  s = s.replace(section, section + "\\n" + line, 1)
+                  s = s.replace(section, section + "\n" + line, 1)
           p.write_text(s)
           check = p.read_text()
           for key in values:
